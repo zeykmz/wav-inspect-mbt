@@ -1,0 +1,13 @@
+{
+  "name": "wav-inspect-mbt",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "moon build --target js --release",
+    "inspect": "node cli.mjs",
+    "demo": "node examples/demo.mjs"
+  }
+}

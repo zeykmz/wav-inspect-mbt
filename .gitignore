@@ -1,0 +1,6 @@
+_build/
+target/
+.mooncakes/
+*.wav
+*.pcm
+.DS_Store
