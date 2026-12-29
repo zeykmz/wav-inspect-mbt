@@ -39,6 +39,7 @@ pub struct Wave {
   data_offset : Int32
   data_bytes : Int32
   frames : Int32
+  info_fields : Int32
   chunks : Array[Chunk]
 }
 

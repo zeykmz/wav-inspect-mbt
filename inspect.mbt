@@ -22,6 +22,7 @@ pub struct Wave {
   data_offset : Int32
   data_bytes : Int32
   frames : Int32
+  info_fields : Int32
   chunks : Array[Chunk]
 }
 
@@ -73,8 +74,8 @@ fn tag(b : Bytes, i : Int32) -> String {
 ///|
 /// Inspect one complete little-endian RIFF/WAVE stream.
 /// This profile accepts one PCM fmt chunk followed by one data chunk.
-/// Unknown top-level chunks remain in the returned layout. Their contents
-/// (including LIST subchunks) and the audio samples are never decoded.
+/// Count INFO fields without decoding any text. Other metadata contents
+/// remain opaque. The inspector does not decode or return individual samples.
 pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
   let n = b.length()
   if n < 12 {
@@ -100,6 +101,7 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
   let mut fmt = -1
   let mut valid_bits = 0
   let mut channel_mask = 0U
+  let mut info_fields = 0
   let mut data = -1
   let mut size = 0
   while pos < n {
@@ -195,6 +197,45 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
         }
         fmt = offset
       }
+      "LIST" => {
+        if bytes < 4 {
+          return fail("short_list", pos + 4, "Missing LIST type")
+        }
+        if tag(b, offset) == "INFO" {
+          // Do not let a nested record consume a following top-level chunk,
+          // or borrow the containing LIST's own pad byte.
+          let mut at = offset + 4
+          while at < end {
+            if end - at < 8 {
+              return fail(
+                "short_info_header", at, "Incomplete INFO field header",
+              )
+            }
+            if info_fields >= 4096 {
+              return fail(
+                "info_limit", at, "Inspection stops at 4096 INFO fields",
+              )
+            }
+            let count = le32(b, at + 4)
+            if count > (end - at - 8).to_int64() {
+              return fail(
+                "info_overrun",
+                at + 4,
+                "INFO field extends past its LIST",
+              )
+            }
+            let field_bytes = count.to_int()
+            let stop = at + 8 + field_bytes
+            if field_bytes % 2 != 0 && stop == end {
+              return fail(
+                "missing_info_pad", stop, "Odd INFO field needs an internal pad byte",
+              )
+            }
+            info_fields += 1
+            at = stop + field_bytes % 2
+          }
+        }
+      }
       "data" => {
         if fmt < 0 {
           return fail("fmt_before_data", pos, "Expected fmt before data")
@@ -266,6 +307,7 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
     data_offset: data,
     data_bytes: size,
     frames: size / frame_bytes,
+    info_fields,
     chunks,
   })
 }

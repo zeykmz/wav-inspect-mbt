@@ -129,3 +129,13 @@ test('real CLI: Unicode paths, mixed outcomes, stable order, no rewrite', () => 
     rmdirSync(dir)
   }
 })
+
+test('INFO content stays private and the field limit spans multiple lists', () => {
+  const meta = n => chunk('LIST', Buffer.concat([Buffer.from('INFO'),
+    ...Array(n).fill(chunk('ICMT', Buffer.from('private example text')))]))
+  const wav = n => file(meta(2048), format(8, 1, 8000), chunk('data', Buffer.alloc(1)), meta(n))
+  const report = scan(wav(2048))
+  assert.equal(report.wave.info_fields, 4096)
+  assert.doesNotMatch(JSON.stringify(report), /private example text/)
+  assert.equal(scan(wav(2049)).error.code, 'info_limit')
+})

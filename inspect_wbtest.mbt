@@ -127,3 +127,28 @@ test "reject confusing extensible declarations without guessing" {
   check_fault(extended(20, 7, 1), "channel_mask", 40)
   check_fault(extended(20, 0, 3), "unsupported_subformat", 44)
 }
+
+///|
+test "count INFO entries but leave unrelated LIST formats opaque" {
+  let info = piece(
+    b"LIST",
+    b"INFO" + piece(b"ISFT", b"abc") + piece(b"ICMT", b""),
+  )
+  let other_list = piece(b"LIST", b"adtlxyz")
+  let layout = info + pcm16() + other_list + piece(b"data", b"") + info
+  guard inspect_wave(riff(layout)) is Ok(w) else { abort("Expected INFO") }
+  assert_eq(w.info_fields, 4)
+  assert_eq(w.frames, 0)
+  assert_eq(w.chunks.length(), 5)
+}
+
+///|
+test "INFO bounds include nested padding and exclude outer padding" {
+  let tail = pcm16() + piece(b"data", b"")
+  check_fault(riff(piece(b"LIST", b"x") + tail), "short_list", 16)
+  check_fault(riff(piece(b"LIST", b"INFOxy") + tail), "short_info_header", 24)
+  let past = piece(b"LIST", b"INFOINAM\xff\xff\xff\xff")
+  check_fault(riff(past + tail), "info_overrun", 28)
+  let unpadded = piece(b"LIST", b"INFOINAM\x01\x00\x00\x00x")
+  check_fault(riff(unpadded + tail), "missing_info_pad", 33)
+}
