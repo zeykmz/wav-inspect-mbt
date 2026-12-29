@@ -6,6 +6,10 @@ import {
 }
 
 // Values
+pub fn compare_json(Bytes, Bytes) -> String
+
+pub fn compare_pcm(Bytes, Bytes) -> Result[Comparison, InvalidInput]
+
 pub fn inspect_json(Bytes) -> String
 
 pub fn inspect_wave(Bytes) -> Result[Wave, Finding]
@@ -21,10 +25,28 @@ pub struct Chunk {
 }
 
 #derive(@json.ToJson)
+pub struct Comparison {
+  same : Bool
+  reason : String
+  left_offset : Int32
+  right_offset : Int32
+  left_frames : Int32
+  right_frames : Int32
+  first_byte : Int32?
+  first_frame : Int32?
+}
+
+#derive(@json.ToJson)
 pub struct Finding {
   code : String
   offset : Int32
   message : String
+}
+
+#derive(@json.ToJson)
+pub struct InvalidInput {
+  side : String
+  error : Finding
 }
 
 #derive(@json.ToJson)

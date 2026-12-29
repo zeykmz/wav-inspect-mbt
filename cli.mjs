@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Only host I/O and presentation live here. All WAVE decisions are in MoonBit.
 import { open } from 'node:fs/promises'
-import { inspect_json } from './_build/js/release/build/wav_inspect_mbt.js'
+import { inspect_json, compare_json } from './_build/js/release/build/wav_inspect_mbt.js'
 
 const limit = 64 * 1024 * 1024
-const usage = 'Usage: node cli.mjs [--json] [--] FILE.wav [FILE.wav ...]'
+const usage = [
+  'Usage: node cli.mjs [--json] [--] FILE.wav [FILE.wav ...]',
+  '       node cli.mjs [--json] --compare [--] LEFT.wav RIGHT.wav'
+].join('\n')
 const args = process.argv.slice(2)
 const asJson = args[0] === '--json'
 if (asJson) args.shift()
@@ -12,9 +15,11 @@ if (args.length === 1 && args[0] === '--help') {
   console.log(usage)
   process.exit(0)
 }
+const compare = args[0] === '--compare'
+if (compare) args.shift()
 if (args[0] === '--') args.shift()
 else if (args.some(a => a.startsWith('-'))) args.length = 0
-if (!args.length) {
+if (!args.length || (compare && args.length !== 2)) {
   console.error(usage)
   process.exit(2)
 }
@@ -44,10 +49,17 @@ async function loadFile(path) {
 
 function display(result) {
   if (asJson) return console.log(JSON.stringify(result))
-  console.log(JSON.stringify(result.file))
+  console.log(JSON.stringify(result.file) + (result.side ? ' (' + result.side + ')' : ''))
   if (!result.ok) {
     const { code, offset, message } = result.error
     console.log('  ' + code + (offset == null ? '' : ' @ byte ' + offset) + ' - ' + message)
+    return
+  }
+  if (result.comparison) {
+    const c = result.comparison
+    console.log('  ' + (c.same ? 'Same PCM' : 'Different PCM: ' + c.reason))
+    console.log('  Data offsets: ' + c.left_offset + ' and ' + c.right_offset)
+    if (c.first_byte != null) console.log('  First difference at PCM byte ' + c.first_byte + ' / frame ' + c.first_frame)
     return
   }
   const w = result.wave
@@ -62,7 +74,26 @@ function display(result) {
   }
 }
 
-for (const file of args) {
+async function compareFiles(paths) {
+  const pair = []
+  for (const file of paths) {
+    try {
+      pair.push(await loadFile(file))
+    } catch (err) {
+      display({ file: paths, ok: false, side: pair.length ? 'right' : 'left',
+        error: { code: 'input', message: err.code || err.message } })
+      process.exitCode = 2
+      return
+    }
+  }
+  const result = JSON.parse(compare_json(...pair))
+  display({ file: paths, ...result })
+  if (!result.ok || !result.comparison.same) process.exitCode = 1
+}
+
+if (compare) {
+  await compareFiles(args)
+} else for (const file of args) {
   let data
   try {
     data = await loadFile(file)

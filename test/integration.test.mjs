@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, unlinkSync, rmdirSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inspect_json } from '../_build/js/release/build/wav_inspect_mbt.js'
+import { inspect_json, compare_json } from '../_build/js/release/build/wav_inspect_mbt.js'
 
 // Independent oracle: write a record with Buffer's little-endian primitives.
 // Payloads contain only synthetic silence.
@@ -121,6 +121,13 @@ test('real CLI: Unicode paths, mixed outcomes, stable order, no rewrite', () => 
     const one = run(good)
     assert.equal(one.status, 0)
     assert.match(one.stdout, /4 frames/)
+    const equal = run('--json', '--compare', good, good)
+    assert.equal(equal.status, 0)
+    assert.equal(JSON.parse(equal.stdout).comparison.same, true)
+    const invalid = run('--json', '--compare', good, bad)
+    assert.equal(invalid.status, 1)
+    assert.equal(JSON.parse(invalid.stdout).side, 'right')
+    assert.equal(run('--compare', good).status, 2)
     assert.deepEqual(readFileSync(good), example)
   } finally {
     for (const f of [good, bad]) {
@@ -138,4 +145,18 @@ test('INFO content stays private and the field limit spans multiple lists', () =
   assert.equal(report.wave.info_fields, 4096)
   assert.doesNotMatch(JSON.stringify(report), /private example text/)
   assert.equal(scan(wav(2049)).error.code, 'info_limit')
+})
+
+test('PCM comparison skips odd pads, honors rate and finds the first missing frame', () => {
+  const make = (size, rate = 8000) => file(format(8, 1, rate), chunk('data', Buffer.alloc(size)))
+  const compare = (a, b) => JSON.parse(compare_json(a, b)).comparison
+  const audio = make(3)
+  const differentPad = Buffer.from(audio)
+  differentPad[differentPad.length - 1] = 7
+  assert.equal(compare(audio, differentPad).same, true)
+  assert.equal(compare(make(0), make(0)).same, true)
+  assert.equal(compare(audio, make(3, 16000)).reason, 'sample_rate')
+  assert.equal(compare(audio, make(2)).first_frame, 2)
+  differentPad[44] = 9
+  assert.equal(compare(audio, differentPad).first_byte, 0)
 })
