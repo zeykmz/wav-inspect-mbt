@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// Only host I/O and presentation live here. All WAVE decisions are in MoonBit.
+import { open } from 'node:fs/promises'
+import { inspect_json } from './_build/js/release/build/wav_inspect_mbt.js'
+
+const limit = 64 * 1024 * 1024
+const usage = 'Usage: node cli.mjs [--json] [--] FILE.wav [FILE.wav ...]'
+const args = process.argv.slice(2)
+const asJson = args[0] === '--json'
+if (asJson) args.shift()
+if (args.length === 1 && args[0] === '--help') {
+  console.log(usage)
+  process.exit(0)
+}
+if (args[0] === '--') args.shift()
+else if (args.some(a => a.startsWith('-'))) args.length = 0
+if (!args.length) {
+  console.error(usage)
+  process.exit(2)
+}
+
+async function loadFile(path) {
+  const f = await open(path, 'r')
+  try {
+    const stat = await f.stat()
+    if (!stat.isFile()) throw new Error('Expected a regular file')
+    if (stat.size > limit) throw new Error('Input exceeds 64 MiB')
+    const bytes = Buffer.alloc(stat.size)
+    let at = 0
+    while (at < bytes.length) {
+      const { bytesRead } = await f.read(bytes, at, bytes.length - at, at)
+      if (!bytesRead) throw new Error('File shrank while being read')
+      at += bytesRead
+    }
+    const after = await f.stat()
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) {
+      throw new Error('File changed during inspection')
+    }
+    return bytes
+  } finally {
+    await f.close()
+  }
+}
+
+function display(result) {
+  if (asJson) return console.log(JSON.stringify(result))
+  console.log(JSON.stringify(result.file))
+  if (!result.ok) {
+    const { code, offset, message } = result.error
+    console.log('  ' + code + (offset == null ? '' : ' @ byte ' + offset) + ' - ' + message)
+    return
+  }
+  const w = result.wave
+  console.log('  PCM ' + w.bits + '-bit / ' + w.channels + ' ch / ' + w.sample_rate + ' Hz')
+  console.log('  ' + w.frames + ' frames / ' + (w.frames / w.sample_rate).toFixed(6) + ' s')
+  console.log('  chunk     payload offset           bytes')
+  for (const c of w.chunks) {
+    console.log('  ' + c.id + ' ' + String(c.offset).padStart(19) +
+      String(c.size).padStart(16) + (c.size % 2 ? '  + 1 pad' : ''))
+  }
+}
+
+for (const file of args) {
+  let data
+  try {
+    data = await loadFile(file)
+  } catch (err) {
+    display({ file, ok: false, error: { code: 'input', message: err.code || err.message } })
+    process.exitCode = 2
+    continue
+  }
+  const result = JSON.parse(inspect_json(data))
+  display({ file, ...result })
+  if (!result.ok && !process.exitCode) process.exitCode = 1
+}
