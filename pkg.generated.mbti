@@ -14,6 +14,10 @@ pub fn inspect_json(Bytes) -> String
 
 pub fn inspect_wave(Bytes) -> Result[Wave, Finding]
 
+pub fn locate_json(Bytes, Int32) -> String
+
+pub fn locate_wave(Bytes, Int32) -> Result[Position, Finding]
+
 // Errors
 
 // Types and methods
@@ -47,6 +51,17 @@ pub struct Finding {
 pub struct InvalidInput {
   side : String
   error : Finding
+}
+
+#derive(@json.ToJson)
+pub struct Position {
+  offset : Int32
+  region : String
+  chunk_index : Int32?
+  chunk_id : String?
+  frame : Int32?
+  channel : Int32?
+  sample_byte : Int32?
 }
 
 #derive(@json.ToJson)

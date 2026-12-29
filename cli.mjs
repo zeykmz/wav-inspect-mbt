@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Only host I/O and presentation live here. All WAVE decisions are in MoonBit.
 import { open } from 'node:fs/promises'
-import { inspect_json, compare_json } from './_build/js/release/build/wav_inspect_mbt.js'
+import { inspect_json, compare_json, locate_json } from './_build/js/release/build/wav_inspect_mbt.js'
 
 const limit = 64 * 1024 * 1024
 const usage = [
   'Usage: node cli.mjs [--json] [--] FILE.wav [FILE.wav ...]',
-  '       node cli.mjs [--json] --compare [--] LEFT.wav RIGHT.wav'
+  '       node cli.mjs [--json] --compare [--] LEFT.wav RIGHT.wav',
+  '       node cli.mjs [--json] --locate BYTE [--] FILE.wav'
 ].join('\n')
 const args = process.argv.slice(2)
 const asJson = args[0] === '--json'
@@ -16,10 +17,16 @@ if (args.length === 1 && args[0] === '--help') {
   process.exit(0)
 }
 const compare = args[0] === '--compare'
-if (compare) args.shift()
+const locate = args[0] === '--locate'
+if (compare || locate) args.shift()
+const byte = locate ? args.shift() : null
+if (locate && (!/^[0-9]+$/.test(byte) || Number(byte) > 2147483647)) {
+  console.error('BYTE must be a non-negative decimal integer up to 2147483647')
+  process.exit(2)
+}
 if (args[0] === '--') args.shift()
 else if (args.some(a => a.startsWith('-'))) args.length = 0
-if (!args.length || (compare && args.length !== 2)) {
+if (!args.length || (compare && args.length !== 2) || (locate && args.length !== 1)) {
   console.error(usage)
   process.exit(2)
 }
@@ -53,6 +60,15 @@ function display(result) {
   if (!result.ok) {
     const { code, offset, message } = result.error
     console.log('  ' + code + (offset == null ? '' : ' @ byte ' + offset) + ' - ' + message)
+    return
+  }
+  if (result.position) {
+    const p = result.position
+    const chunk = p.chunk_id == null ? '' : ' / chunk ' + p.chunk_index + ' (' + p.chunk_id + ')'
+    console.log('  Byte ' + p.offset + ' / ' + p.region + chunk)
+    if (p.frame != null) {
+      console.log('  Frame ' + p.frame + ' / channel ' + p.channel + ' / sample byte ' + p.sample_byte)
+    }
     return
   }
   if (result.comparison) {
@@ -102,7 +118,7 @@ if (compare) {
     process.exitCode = 2
     continue
   }
-  const result = JSON.parse(inspect_json(data))
+  const result = JSON.parse(locate ? locate_json(data, Number(byte)) : inspect_json(data))
   display({ file, ...result })
   if (!result.ok && !process.exitCode) process.exitCode = 1
 }

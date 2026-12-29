@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, unlinkSync, rmdirSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { inspect_json, compare_json } from '../_build/js/release/build/wav_inspect_mbt.js'
+import { inspect_json, compare_json, locate_json } from '../_build/js/release/build/wav_inspect_mbt.js'
 
 // Independent oracle: write a record with Buffer's little-endian primitives.
 // Payloads contain only synthetic silence.
@@ -128,6 +128,11 @@ test('real CLI: Unicode paths, mixed outcomes, stable order, no rewrite', () => 
     assert.equal(invalid.status, 1)
     assert.equal(JSON.parse(invalid.stdout).side, 'right')
     assert.equal(run('--compare', good).status, 2)
+    assert.equal(run('--locate', '4294967296', good).status, 2)
+    assert.equal(run('--locate', '52', good).status, 1)
+    const byte = run('--json', '--locate', '47', good)
+    assert.equal(byte.status, 0)
+    assert.equal(JSON.parse(byte.stdout).position.frame, 1)
     assert.deepEqual(readFileSync(good), example)
   } finally {
     for (const f of [good, bad]) {
@@ -159,4 +164,20 @@ test('PCM comparison skips odd pads, honors rate and finds the first missing fra
   assert.equal(compare(audio, make(2)).first_frame, 2)
   differentPad[44] = 9
   assert.equal(compare(audio, differentPad).first_byte, 0)
+})
+
+test('every byte in a multichannel layout maps to its region, frame and channel', () => {
+  const b = file(format(24, 6, 48000), chunk('JUNK', Buffer.alloc(25)), chunk('data', Buffer.alloc(54)))
+  const regions = { riff_header: 0, chunk_header: 0, pad: 0, payload: 0, pcm: 0 }
+  for (let i = 0; i < b.length; i++) {
+    const p = JSON.parse(locate_json(b, i)).position
+    assert.equal(p.offset, i)
+    regions[p.region]++
+    if (i >= 78) {
+      assert.equal(p.frame, Math.floor((i - 78) / 18))
+      assert.equal(p.channel, Math.floor((i - 78) / 3) % 6)
+      assert.equal(p.sample_byte, (i - 78) % 3)
+    }
+  }
+  assert.deepEqual(regions, { riff_header: 12, chunk_header: 24, pad: 1, payload: 41, pcm: 54 })
 })
