@@ -1,0 +1,44 @@
+// Generated file, DON'T EDIT IT
+package "zeykmz/wav_inspect_mbt"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn inspect_json(Bytes) -> String
+
+pub fn inspect_wave(Bytes) -> Result[Wave, Finding]
+
+// Errors
+
+// Types and methods
+#derive(@json.ToJson)
+pub struct Chunk {
+  id : String
+  offset : Int32
+  size : Int32
+}
+
+#derive(@json.ToJson)
+pub struct Finding {
+  code : String
+  offset : Int32
+  message : String
+}
+
+#derive(@json.ToJson)
+pub struct Wave {
+  channels : Int32
+  sample_rate : Int32
+  bits : Int32
+  frame_bytes : Int32
+  data_offset : Int32
+  data_bytes : Int32
+  frames : Int32
+  chunks : Array[Chunk]
+}
+
+// Type aliases
+
+// Traits
