@@ -98,3 +98,32 @@ test "never expose escape characters from an unknown chunk name" {
   assert_eq(info.chunks[0].id, "X..Z")
   assert_eq(info.data_offset, 54)
 }
+
+///|
+fn extended(precision : Byte, mask : Byte, subtype : Byte) -> Bytes {
+  let fields = b"\xfe\xff\x02\x00\x80\xbb\x00\x00\x00\x65\x04\x00\x06\x00\x18\x00\x16\x00"
+  let extra = Bytes::from_array([precision, 0, mask, 0, 0, 0, subtype])
+  let suffix = b"\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+  riff(
+    piece(b"fmt ", fields + extra + suffix) + piece(b"data", Bytes::make(12, 0)),
+  )
+}
+
+///|
+test "extensible stereo with 20 valid bits in a 24-bit container" {
+  guard inspect_wave(extended(20, 3, 1)) is Ok(w) else {
+    abort("Expected extensible PCM")
+  }
+  assert_eq(w.frames, 2)
+  assert_eq(w.data_offset, 68)
+  assert_eq(w.bits, 24)
+  assert_eq(w.valid_bits, 20)
+  assert_eq(w.channel_mask, 3U)
+}
+
+///|
+test "reject confusing extensible declarations without guessing" {
+  check_fault(extended(25, 3, 1), "valid_bits", 38)
+  check_fault(extended(20, 7, 1), "channel_mask", 40)
+  check_fault(extended(20, 0, 3), "unsupported_subformat", 44)
+}

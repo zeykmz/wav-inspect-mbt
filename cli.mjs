@@ -51,6 +51,7 @@ function display(result) {
     return
   }
   const w = result.wave
+  if (w.format_tag === 65534) console.log('  Extensible PCM / valid bits ' + w.valid_bits + ' / speaker mask 0x' + w.channel_mask.toString(16))
   console.log('  PCM ' + w.bits + '-bit / ' + w.channels + ' ch / ' + w.sample_rate + ' Hz')
   console.log('  ' + w.frames + ' frames / ' + (w.frames / w.sample_rate).toFixed(6) + ' s')
   console.log('  chunk     payload offset           bytes')

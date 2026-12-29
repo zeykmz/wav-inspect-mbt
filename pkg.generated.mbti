@@ -32,6 +32,9 @@ pub struct Wave {
   channels : Int32
   sample_rate : Int32
   bits : Int32
+  valid_bits : Int32
+  format_tag : Int32
+  channel_mask : UInt32
   frame_bytes : Int32
   data_offset : Int32
   data_bytes : Int32

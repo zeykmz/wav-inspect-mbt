@@ -15,6 +15,9 @@ pub struct Wave {
   channels : Int32
   sample_rate : Int32
   bits : Int32
+  valid_bits : Int32
+  format_tag : Int32
+  channel_mask : UInt32
   frame_bytes : Int32
   data_offset : Int32
   data_bytes : Int32
@@ -95,6 +98,8 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
   let chunks : Array[Chunk] = []
   let mut pos = 12
   let mut fmt = -1
+  let mut valid_bits = 0
+  let mut channel_mask = 0U
   let mut data = -1
   let mut size = 0
   while pos < n {
@@ -128,17 +133,65 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
         if bytes < 16 {
           return fail("short_fmt", pos + 4, "PCM needs 16 format bytes")
         }
-        if le16(b, offset) != 1 {
-          return fail(
-            "unsupported_format", offset, "Only integer PCM format 1 is supported",
-          )
-        }
-        if bytes != 16 && !(bytes == 18 && le16(b, offset + 16) == 0) {
-          return fail(
-            "unsupported_fmt_size",
-            pos + 4,
-            "Expected PCM fmt size 16 or 18 with cbSize zero",
-          )
+        match le16(b, offset) {
+          1 => {
+            if bytes != 16 && !(bytes == 18 && le16(b, offset + 16) == 0) {
+              return fail(
+                "unsupported_fmt_size",
+                pos + 4,
+                "Expected PCM fmt size 16 or 18 with cbSize zero",
+              )
+            }
+            valid_bits = le16(b, offset + 14)
+          }
+          65534 => {
+            // WAVEFORMATEXTENSIBLE. Validate the full GUID; a float or a
+            // vendor format must not silently enter the integer PCM path.
+            if bytes != 40 || le16(b, offset + 16) != 22 {
+              return fail(
+                "extensible_size",
+                pos + 4,
+                "Expected a 40-byte format with cbSize 22",
+              )
+            }
+            let pcm = b"\x01\x00\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71"
+            for i in 0..<16 {
+              if b[offset + 24 + i] != pcm[i] {
+                return fail(
+                  "unsupported_subformat",
+                  offset + 24,
+                  "Expected the integer PCM subformat GUID",
+                )
+              }
+            }
+            valid_bits = le16(b, offset + 18)
+            if valid_bits == 0 || valid_bits > le16(b, offset + 14) {
+              return fail(
+                "valid_bits",
+                offset + 18,
+                "Precision must fit in the sample container",
+              )
+            }
+            channel_mask = le32(b, offset + 20).to_uint()
+            // A zero mask explicitly leaves speaker positions unspecified.
+            let mut mask = channel_mask
+            let mut speakers = 0
+            while mask != 0U {
+              mask = mask & (mask - 1U)
+              speakers += 1
+            }
+            if speakers != 0 && speakers != le16(b, offset + 2) {
+              return fail(
+                "channel_mask",
+                offset + 20,
+                "Speaker count differs from channel count",
+              )
+            }
+          }
+          _ =>
+            return fail(
+              "unsupported_format", offset, "Only integer PCM is supported",
+            )
         }
         fmt = offset
       }
@@ -206,6 +259,9 @@ pub fn inspect_wave(b : Bytes) -> Result[Wave, Finding] {
     channels,
     sample_rate: rate.to_int(),
     bits,
+    valid_bits,
+    format_tag: le16(b, fmt),
+    channel_mask,
     frame_bytes,
     data_offset: data,
     data_bytes: size,
